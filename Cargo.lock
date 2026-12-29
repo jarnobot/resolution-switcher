@@ -2773,7 +2773,7 @@ dependencies = [
 
 [[package]]
 name = "resolution-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs 5.0.1",
  "serde",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "resolution-switcher-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ico 0.3.0",
  "resolution-core",
@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "resolution-toggle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ico 0.3.0",
  "resolution-core",
