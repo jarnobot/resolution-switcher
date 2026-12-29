@@ -1,16 +1,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
-use tauri::Manager;
+mod preview;
+
+use tauri::{Manager, RunEvent};
 
 fn main() {
     tauri::Builder::default()
+        .manage(preview::Preview::default())
         .invoke_handler(tauri::generate_handler![
             commands::load_config,
+            commands::default_config,
             commands::save_config,
-            commands::get_current_resolution,
+            commands::get_display_info,
             commands::minimize_window,
             commands::close_window,
+            preview::start_preview,
+            preview::revert_preview,
+            preview::keep_preview,
         ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
@@ -22,6 +29,19 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // `code` is only set by our own `exit` below, which must go through.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = app.state::<preview::Preview>().close() {
+                        eprintln!("could not revert preview on exit: {e}");
+                    }
+                    app.exit(0);
+                });
+            }
+        });
 }

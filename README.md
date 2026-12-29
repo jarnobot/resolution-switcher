@@ -5,7 +5,7 @@ Two Windows utilities:
 - **ResolutionSwitcher.exe** — settings UI to configure two display profiles (native + custom resolution per monitor)
 - **ResolutionToggle.exe** — silent one-click toggle between native and custom; pin this to your taskbar
 
-Config is stored at `%APPDATA%\ResolutionSwitcher\profiles.json`.
+Config is stored at `%APPDATA%\ResolutionSwitcher\profiles.json`. If that file is damaged, saving moves it to `profiles.damaged.json` first.
 
 ## Prerequisites
 
@@ -34,24 +34,45 @@ npx tauri icon app-icon.png
 npm run dev
 ```
 
-## Build both executables
+## Build
 
 ```powershell
 .\build.ps1
 ```
 
-Or separately:
+Outputs, all under `target\release\`:
+
+- `bundle\` has the installers, which include both programs
+- `resolution-switcher-app.exe` is the settings app
+- `ResolutionToggle.exe` is the toggle
+
+## Test
 
 ```powershell
-# Toggle binary
-cargo build --release -p resolution-toggle
+npm test
 
-# Settings app
-npm run build
+# Also ask the real graphics driver (never changes the resolution)
+cargo test -p resolution-core -- --ignored
 ```
 
 ## Taskbar setup
 
-1. Run `.\build.ps1`
+1. Open Resolution Switcher, set up your profiles and save. **Test** shows a resolution for 10 seconds, then goes back unless you press **Keep**.
 2. Right-click `ResolutionToggle.exe` → **Pin to taskbar**
 3. One click toggles between your saved native and custom resolution
+
+Right-click the pinned icon for **Switch to native**, **Switch to custom** and **Open settings** (listed after the first click).
+
+## Command line
+
+For shortcuts, Stream Deck, game launch scripts and so on:
+
+```powershell
+ResolutionToggle.exe            # toggle
+ResolutionToggle.exe --native   # always go to native
+ResolutionToggle.exe --custom   # always go to custom
+```
+
+If a switch fails, a message says why, and it is added to `%APPDATA%\ResolutionSwitcher\toggle.log`.
+
+Only the primary display is switched.

@@ -13,7 +13,7 @@
         "label": "main",
         "title": "Resolution Switcher",
         "width": 400,
-        "height": 500,
+        "height": 512,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {
