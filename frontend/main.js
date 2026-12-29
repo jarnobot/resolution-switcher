@@ -1,178 +1,304 @@
-(async function () {
-  const { invoke } = window.__TAURI__.core;
+import {
+  MAX_NAME_LENGTH, describeSupport, findProblem, firstRunConfig, formatResolution,
+  isDirty, uniqueResolutions, withProfile,
+} from './logic.js';
 
-  // ── Defaults ────────────────────────────────────────────────────────────────
-  const DEFAULTS = {
-    activeIdx: 0,
-    profiles: [
-      { name: 'Monitor A', native: { w: 2560, h: 1440 }, custom: { w: 1920, h: 1080 }, hz: 240 },
-      { name: 'Monitor B', native: { w: 3840, h: 2160 }, custom: { w: 1920, h: 1080 }, hz: 144 },
-    ],
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const TOAST_MS = 1800;
+const $ = (id) => document.getElementById(id);
+
+// ── State ────────────────────────────────────────────────────────────────────
+let config = null;                          // what the form shows, edits included
+let saved = null;                           // what is on disk, null if nothing is
+let display = { current: null, modes: [] }; // the connected primary display
+let previewTimer = null;
+let previewBusy = false;                    // a switch is on its way
+let loadFailed = false;
+let toastTimer = null;
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const tabs = [...document.querySelectorAll('.tab')].map((el) => ({
+  el,
+  label: el.querySelector('.tab-label'),
+  spec: el.querySelector('[data-tab-spec]'),
+}));
+const groups = [['native', 'nw', 'nh'], ['custom', 'cw', 'ch']].map(([kind, w, h]) => {
+  const el = document.querySelector(`[data-kind="${kind}"]`);
+  return {
+    kind,
+    w: $(w),
+    h: $(h),
+    tag: el.querySelector('[data-tag]'),
+    pick: el.querySelector('[data-pick]'),
+    test: el.querySelector('[data-test]'),
   };
+});
+const hzInput = $('hz');
+const saveBtn = $('save');
 
-  // ── State ────────────────────────────────────────────────────────────────────
-  let state = structuredClone(DEFAULTS);
-  let savedSnapshot = structuredClone(DEFAULTS);
+const activeProfile = () => config.profiles[config.activeIdx];
 
-  // ── DOM refs ─────────────────────────────────────────────────────────────────
-  const tabs       = document.querySelectorAll('.tab');
-  const tabLabels  = document.querySelectorAll('.tab-label');
-  const tabSpecs   = document.querySelectorAll('[data-tab-spec]');
-  const nw         = document.getElementById('nw');
-  const nh         = document.getElementById('nh');
-  const cw         = document.getElementById('cw');
-  const ch         = document.getElementById('ch');
-  const hz         = document.getElementById('hz');
-  const nativeTag  = document.querySelector('[data-kind="native"] [data-tag]');
-  const customTag  = document.querySelector('[data-kind="custom"] [data-tag]');
-  const saveBtn    = document.getElementById('save');
-  const statusEl   = document.getElementById('status');
-  const statusText = document.getElementById('status-text');
-  const toast      = document.getElementById('toast');
-  const toastVal   = document.getElementById('toast-val');
+// ── Rendering ────────────────────────────────────────────────────────────────
+function setStatus(text, kind) {
+  $('status-text').textContent = text;
+  $('status-text').title = text;
+  $('status').className = `status ${kind}`;
+}
 
-  // ── Window controls ──────────────────────────────────────────────────────────
-  document.getElementById('btn-minimize').addEventListener('click', () => invoke('minimize_window'));
-  document.getElementById('btn-close').addEventListener('click', () => invoke('close_window'));
+/** Everything derived from state, but not the inputs: safe while typing. */
+function render() {
+  tabs.forEach(({ el, label, spec }, i) => {
+    const p = config.profiles[i];
+    const active = i === config.activeIdx;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-selected', active);
+    // Only the open tab's name is editable; clicking the other one opens it.
+    if (active) label.setAttribute('contenteditable', 'plaintext-only');
+    else label.removeAttribute('contenteditable');
+    if (document.activeElement !== label) label.textContent = p.name;
+    spec.textContent = `${formatResolution(p.native)} · ${p.hz}Hz`;
+  });
 
-  // ── Helpers ──────────────────────────────────────────────────────────────────
-  function renderTabs() {
-    tabs.forEach((t, i) => {
-      t.classList.toggle('active', i === state.activeIdx);
-      const p = state.profiles[i];
-      tabLabels[i].textContent = p.name;
-      tabSpecs[i].textContent  = `${p.native.w}×${p.native.h} · ${p.hz}Hz`;
-    });
+  const profile = activeProfile();
+  groups.forEach(({ kind, tag, test }) => {
+    const support = describeSupport(display.modes, profile[kind], profile.hz);
+    tag.textContent = support.text;
+    tag.classList.toggle('warn', support.warn);
+    test.disabled = !support.supported || previewBusy || previewTimer !== null;
+  });
+
+  const problem = findProblem(config);
+  const dirty = isDirty(config, saved);
+  saveBtn.disabled = Boolean(problem) || !dirty;
+  if (problem) setStatus(problem, 'error');
+  else if (loadFailed) setStatus('Saved profiles unreadable, showing defaults', 'error');
+  else if (dirty) setStatus('Unsaved changes', '');
+  else if (display.current) {
+    setStatus(`Now ${formatResolution(display.current)} @ ${display.current.hz}Hz`, 'ok');
+  } else setStatus('Saved', 'ok');
+}
+
+function fillForm() {
+  const profile = activeProfile();
+  groups.forEach(({ kind, w, h }) => {
+    w.value = profile[kind].w;
+    h.value = profile[kind].h;
+  });
+  hzInput.value = profile.hz;
+  render();
+}
+
+function fillPickers() {
+  const resolutions = uniqueResolutions(display.modes);
+  groups.forEach(({ pick }) => {
+    pick.replaceChildren(
+      new Option('Pick', '', true, true),
+      ...resolutions.map((r) => new Option(formatResolution(r), `${r.w}x${r.h}`)),
+    );
+    pick.options[0].hidden = true;
+    pick.disabled = resolutions.length === 0;
+  });
+}
+
+function showToast(text) {
+  const toast = $('toast');
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), TOAST_MS);
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+function editProfile(patch) {
+  config = withProfile(config, config.activeIdx, patch);
+  render();
+}
+
+function openTab(idx) {
+  if (idx === config.activeIdx) return;
+  config = { ...config, activeIdx: idx };
+  fillForm();
+}
+
+async function refreshDisplay() {
+  try {
+    display = await invoke('get_display_info');
+  } catch (err) {
+    console.error('Could not read display info:', err);
+    display = { current: null, modes: [] };
   }
+  fillPickers();
+}
 
-  function renderForm() {
-    const p = state.profiles[state.activeIdx];
-    nw.value = p.native.w;
-    nh.value = p.native.h;
-    cw.value = p.custom.w;
-    ch.value = p.custom.h;
-    hz.value = p.hz;
-    updateTags();
-    updateStatus();
-    validate();
+async function save() {
+  if (saveBtn.disabled || previewBusy || previewTimer !== null) return;
+  const snapshot = config;
+  try {
+    await invoke('save_config', { config: snapshot });
+    saved = snapshot;
+    loadFailed = false;
+    render();
+    showToast('Saved');
+  } catch (err) {
+    console.error(err);
+    setStatus(`Save failed: ${err}`, 'error');
   }
+}
 
-  function updateTags() {
-    nativeTag.textContent = `${+nw.value || 0}×${+nh.value || 0}`;
-    customTag.textContent = `${+cw.value || 0}×${+ch.value || 0}`;
-  }
+function endPreview() {
+  clearInterval(previewTimer);
+  previewTimer = null;
+  $('preview-bar').hidden = true;
+  $('save-bar').hidden = false;
+}
 
-  function readForm() {
-    return {
-      name:   state.profiles[state.activeIdx].name,
-      native: { w: +nw.value, h: +nh.value },
-      custom: { w: +cw.value, h: +ch.value },
-      hz:     +hz.value,
+async function startPreview(kind) {
+  if (previewBusy) return;
+  previewBusy = true;
+  render();
+  const { hz, [kind]: resolution } = activeProfile();
+  try {
+    const seconds = await invoke('start_preview', { resolution, hz });
+    previewBusy = false;
+    const deadline = Date.now() + seconds * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      $('preview-text').textContent = `${formatResolution(resolution)} · back in ${left}s`;
     };
+    clearInterval(previewTimer);
+    previewTimer = setInterval(tick, 250);
+    tick();
+    $('toast').classList.remove('show');
+    $('save-bar').hidden = true;
+    $('preview-bar').hidden = false;
+    $('preview-revert').focus();
+    render();
+  } catch (err) {
+    previewBusy = false;
+    endPreview();
+    render();
+    setStatus(String(err), 'error');
   }
+}
 
-  function isDirty() {
-    const f = readForm();
-    const s = savedSnapshot.profiles[state.activeIdx];
-    return (
-      f.name       !== s.name       ||
-      f.native.w   !== s.native.w   || f.native.h !== s.native.h ||
-      f.custom.w   !== s.custom.w   || f.custom.h !== s.custom.h ||
-      f.hz         !== s.hz
-    );
+async function finishPreview(command) {
+  if (previewBusy) return;
+  previewBusy = true;
+  let error = null;
+  try {
+    const result = await invoke(command);
+    if (result === false) error = 'Too late, the test had already ended';
+  } catch (err) {
+    error = err;
   }
+  previewBusy = false;
+  endPreview();
+  await refreshDisplay();
+  render();
+  if (error) setStatus(String(error), 'error');
+}
 
-  function isValid() {
-    const f = readForm();
-    return (
-      f.native.w > 0 && f.native.h > 0 &&
-      f.custom.w > 0 && f.custom.h > 0 &&
-      f.hz       > 0 &&
-      f.name.trim().length > 0
-    );
-  }
-
-  function validate() {
-    saveBtn.disabled = !(isValid() && isDirty());
-  }
-
-  function updateStatus() {
-    const p = state.profiles[state.activeIdx];
-    statusText.textContent = `${p.name} · ${p.native.w}×${p.native.h} @ ${p.hz}Hz`;
-  }
-
-  // ── Tab switching ─────────────────────────────────────────────────────────────
-  tabs.forEach((t, i) => {
-    t.addEventListener('click', (e) => {
-      if (e.target.closest('.tab-label')) return;
-      if (i === state.activeIdx) return;
-      state.activeIdx = i;
-      renderForm();
-      renderTabs();
-    });
-  });
-
-  // ── Editable labels ───────────────────────────────────────────────────────────
-  tabLabels.forEach((el, i) => {
-    el.addEventListener('click', (e) => e.stopPropagation());
+// ── Events ───────────────────────────────────────────────────────────────────
+function bindTabs() {
+  tabs.forEach(({ el, label }, i) => {
+    el.addEventListener('click', () => openTab(i));
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      openTab(i);
     });
-    el.addEventListener('blur', () => {
-      const fallback = i === 0 ? 'Monitor A' : 'Monitor B';
-      const txt = el.textContent.trim() || fallback;
-      el.textContent = txt;
-      state.profiles[i].name = txt;
-      if (i === state.activeIdx) validate();
+
+    const rename = (name) => {
+      config = withProfile(config, i, { name });
+      render();
+    };
+    let nameBefore = '';
+    label.addEventListener('focus', () => { nameBefore = config.profiles[i].name; });
+    label.addEventListener('input', () => {
+      rename(label.textContent.trim().slice(0, MAX_NAME_LENGTH) || nameBefore);
+    });
+    label.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') rename(nameBefore);
+      if (e.key !== 'Escape' && e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      label.blur();
+    });
+    label.addEventListener('blur', () => {
+      label.textContent = config.profiles[i].name;
     });
   });
+}
 
-  // ── Inputs ───────────────────────────────────────────────────────────────────
-  [nw, nh, cw, ch, hz].forEach(input => {
-    input.addEventListener('input', () => { updateTags(); validate(); });
+function bindForm() {
+  groups.forEach(({ kind, w, h, pick, test }) => {
+    const readSize = () => editProfile({ [kind]: { w: Number(w.value), h: Number(h.value) } });
+    [w, h].forEach((input) => input.addEventListener('input', readSize));
+    pick.addEventListener('change', () => {
+      [w.value, h.value] = pick.value.split('x');
+      pick.selectedIndex = 0;
+      readSize();
+    });
+    test.addEventListener('click', () => startPreview(kind));
+  });
+  hzInput.addEventListener('input', () => editProfile({ hz: Number(hzInput.value) }));
+  document.querySelectorAll('input').forEach((input) => {
     input.addEventListener('focus', () => input.select());
   });
+}
 
-  // ── Save ──────────────────────────────────────────────────────────────────────
-  async function save() {
-    if (!(isValid() && isDirty())) return;
-    const f = readForm();
-    state.profiles[state.activeIdx] = f;
-    try {
-      await invoke('save_config', { config: state });
-      savedSnapshot = structuredClone(state);
-      renderTabs();
-      updateStatus();
-      statusEl.classList.add('ok');
-      validate();
-      toastVal.textContent = `${f.name} · ${f.native.w}×${f.native.h} @ ${f.hz}Hz`;
-      toast.classList.add('show');
-      clearTimeout(save._t);
-      save._t = setTimeout(() => toast.classList.remove('show'), 1800);
-    } catch (err) {
-      statusText.textContent = 'Save failed';
-      console.error(err);
-    }
-  }
-
+function bindWindow() {
+  $('btn-minimize').addEventListener('click', () => invoke('minimize_window'));
+  $('btn-close').addEventListener('click', () => invoke('close_window'));
   saveBtn.addEventListener('click', save);
+  $('preview-keep').addEventListener('click', () => finishPreview('keep_preview'));
+  $('preview-revert').addEventListener('click', () => finishPreview('revert_preview'));
+
   document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save();
-    else if (e.key === 'Enter' && document.activeElement.tagName === 'INPUT') save();
+    if (e.key === 'Escape' && previewTimer !== null) finishPreview('revert_preview');
+    const inInput = document.activeElement.tagName === 'INPUT';
+    if (e.key === 'Enter' && (inInput || e.ctrlKey || e.metaKey)) save();
   });
 
-  // ── Init ──────────────────────────────────────────────────────────────────────
-  try {
-    const loaded = await invoke('load_config');
-    if (loaded && Array.isArray(loaded.profiles) && loaded.profiles.length === 2) {
-      state         = loaded;
-      savedSnapshot = structuredClone(loaded);
-    }
-  } catch (err) {
-    console.warn('Could not load config, using defaults:', err);
-  }
+  // The monitor may have been swapped or toggled while we were in the background.
+  window.addEventListener('focus', async () => {
+    if (previewBusy || previewTimer !== null) return;
+    await refreshDisplay();
+    render();
+  });
+}
 
-  renderTabs();
-  renderForm();
-  statusEl.classList.add('ok');
-})();
+// ── Init ─────────────────────────────────────────────────────────────────────
+async function loadConfig() {
+  try {
+    saved = await invoke('load_config');
+    return saved;
+  } catch (err) {
+    console.error('Could not load config:', err);
+    loadFailed = true;
+    return null;
+  }
+}
+
+async function init() {
+  await refreshDisplay();
+  const loaded = await loadConfig();
+  config = loaded ?? firstRunConfig(await invoke('default_config'), display.current);
+  bindTabs();
+  bindForm();
+  bindWindow();
+  await listen('preview-reverted', async ({ payload }) => {
+    endPreview();
+    await refreshDisplay();
+    render();
+    if (payload) setStatus(payload, 'error');
+  });
+  fillForm();
+}
+
+init().catch((err) => {
+  console.error(err);
+  setStatus(`Could not start: ${err}`, 'error');
+});

@@ -3,9 +3,6 @@
 <head>
 <meta charset="utf-8" />
 <title>Resolution Switcher</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -26,20 +23,20 @@
   </div>
 
   <div class="tabs" role="tablist">
-    <button class="tab active" role="tab" data-idx="0">
+    <div class="tab active" role="tab" tabindex="0" data-idx="0">
       <span class="tab-name">
         <span class="dot"></span>
-        <span class="tab-label" contenteditable="true" spellcheck="false">Monitor A</span>
+        <span class="tab-label" spellcheck="false">Monitor A</span>
       </span>
       <span class="tab-spec" data-tab-spec></span>
-    </button>
-    <button class="tab" role="tab" data-idx="1">
+    </div>
+    <div class="tab" role="tab" tabindex="0" data-idx="1">
       <span class="tab-name">
         <span class="dot"></span>
-        <span class="tab-label" contenteditable="true" spellcheck="false">Monitor B</span>
+        <span class="tab-label" spellcheck="false">Monitor B</span>
       </span>
       <span class="tab-spec" data-tab-spec></span>
-    </button>
+    </div>
   </div>
 
   <div class="body">
@@ -50,6 +47,8 @@
       <div class="group-head">
         <div class="group-label">Native</div>
         <span class="group-tag" data-tag></span>
+        <select class="mini" data-pick aria-label="Pick a supported native resolution"></select>
+        <button class="mini" type="button" data-test title="Try it for a few seconds">Test</button>
       </div>
       <div class="row">
         <div class="field">
@@ -74,6 +73,8 @@
       <div class="group-head">
         <div class="group-label">Custom</div>
         <span class="group-tag" data-tag></span>
+        <select class="mini" data-pick aria-label="Pick a supported custom resolution"></select>
+        <button class="mini" type="button" data-test title="Try it for a few seconds">Test</button>
       </div>
       <div class="row">
         <div class="field">
@@ -102,18 +103,24 @@
       </div>
     </div>
 
-    <div class="footer">
+    <div class="footer" id="save-bar">
       <div class="status" id="status">
         <span class="pip"></span>
         <span class="status-text" id="status-text">Loading…</span>
       </div>
       <button class="btn" id="save" disabled>Save</button>
     </div>
+
+    <div class="footer" id="preview-bar" role="alert" hidden>
+      <div class="status"><span id="preview-text"></span></div>
+      <button class="btn secondary" id="preview-keep">Keep</button>
+      <button class="btn" id="preview-revert">Revert</button>
+    </div>
   </div>
 </div>
 
 <div class="toast" id="toast">Saved <code id="toast-val"></code></div>
 
-<script src="main.js"></script>
+<script type="module" src="main.js"></script>
 </body>
 </html>

@@ -2,9 +2,11 @@
   "name": "resolution-switcher",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
+    "build": "cargo build --release -p resolution-toggle && tauri build --config src-tauri/tauri.bundle.conf.json",
+    "test": "node --test tests/*.test.js && cargo test --workspace",
     "tauri": "tauri"
   },
   "devDependencies": {

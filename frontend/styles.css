@@ -1,3 +1,14 @@
+@font-face {
+  font-family: 'Manrope';
+  src: url('fonts/manrope.woff2') format('woff2');
+  font-weight: 200 800;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('fonts/jetbrains-mono.woff2') format('woff2');
+  font-weight: 100 800;
+}
+
 :root {
   --bg: #f4f3f0;
   --surface: #ffffff;
@@ -7,13 +18,16 @@
   --line-strong: #d4d1c9;
   --accent: oklch(0.55 0.12 240);
   --accent-soft: oklch(0.96 0.02 240);
+  --warn: oklch(0.55 0.14 50);
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
   padding: 0;
+  overflow: hidden;
   background: transparent;
   font-family: 'Manrope', system-ui, sans-serif;
   color: var(--ink);
@@ -103,6 +117,8 @@ html, body {
   margin-bottom: -1px;
 }
 .tab:hover { color: var(--ink); }
+.tab:focus { outline: none; }
+.tab:focus-visible { box-shadow: 0 0 0 2px var(--accent) inset; }
 .tab.active {
   color: var(--ink);
   background: var(--surface);
@@ -139,7 +155,7 @@ html, body {
   padding: 0;
   cursor: pointer;
 }
-.tab-label[contenteditable="true"]:focus {
+.tab-label[contenteditable]:focus {
   background: var(--accent-soft);
   border-radius: 3px;
   padding: 0 3px;
@@ -176,7 +192,7 @@ html, body {
 .group + .group { margin-top: 8px; }
 
 .group-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; gap: 6px;
   margin-bottom: 8px;
 }
 
@@ -193,7 +209,30 @@ html, body {
   font-size: 10px;
   color: #9b988f;
   letter-spacing: -0.01em;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.group-tag.warn { color: var(--warn); }
+
+.mini {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+select.mini { width: 68px; }
+.mini:hover:not(:disabled) { border-color: var(--muted); }
+.mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mini:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .row {
   display: grid;
@@ -324,6 +363,9 @@ html, body {
   flex: 0 0 auto;
 }
 .status.ok .pip { background: oklch(0.65 0.15 150); }
+.status.error { color: var(--warn); }
+.status.error .pip { background: var(--warn); }
+#preview-bar .status { flex: 1; }
 .status-text {
   white-space: nowrap;
   overflow: hidden;
@@ -353,6 +395,13 @@ html, body {
   border-color: var(--line-strong);
   color: #a8a59c;
   cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn.secondary, .btn.secondary:hover {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line-strong);
   box-shadow: none;
 }
 
@@ -396,6 +445,7 @@ input[type=number] { -moz-appearance: textfield; }
     --line-strong: #3a3836;
     --accent: oklch(0.65 0.15 240);
     --accent-soft: oklch(0.22 0.05 240);
+    --warn: oklch(0.75 0.13 65);
   }
 
   .window {
@@ -415,6 +465,9 @@ input[type=number] { -moz-appearance: textfield; }
   .group              { background: #181816; }
   .group-tag          { color: #525049; }
   .cross              { color: #46443f; }
+
+  /* Not on :root, which would paint the transparent window corners dark. */
+  input, select       { color-scheme: dark; }
 
   .field input,
   .hz-wrap input      { background: #272624; }
